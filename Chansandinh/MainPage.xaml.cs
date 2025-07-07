@@ -18,7 +18,7 @@ public partial class MainPage : ContentPage
     BuildWin oldManifest = new();
     string configUrl = "https://avt.chansdonline.com/chanunity/window-standalone/config/WindowConfigData.json";
     static string manifestFilename = "manifest.json";
-    static string persistentPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChanSanDinh"); //Path.Combine(FileSystem.AppDataDirectory, "ChanSanDinh");
+    static string persistentPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChanSanDinh");  //Path.Combine(FileSystem.AppDataDirectory, "ChanSanDinh");
     string localManifestPath = Path.Combine(persistentPath, manifestFilename);
     List<string> failedDownloads = new();
 
