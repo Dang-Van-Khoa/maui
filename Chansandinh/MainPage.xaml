@@ -1,0 +1,48 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Chansandinh.MainPage">
+
+    <Grid>
+        <!-- Background Image -->
+        <Image Source="bg.png"
+               Aspect="AspectFill"
+               HorizontalOptions="Fill"
+               VerticalOptions="Fill" />
+
+        <!-- UI -->
+        <AbsoluteLayout>
+
+            <!-- Custom Button -->
+            <Grid x:Name="btnPlayChan"
+                  AbsoluteLayout.LayoutBounds="1,1,446,154"
+                  AbsoluteLayout.LayoutFlags="PositionProportional"
+                  WidthRequest="446"
+                  HeightRequest="154">
+                <!-- Ảnh nền của nút -->
+                <Image x:Name="imgPlayChan"
+                       Source="btn_Loading.png"
+                       Aspect="AspectFit"
+                       HorizontalOptions="Fill"
+                       VerticalOptions="Fill" />
+
+                <!-- Chữ -->
+                <Label Text="Đang kiểm&#10;tra bản cập nhật..."
+                       FontSize="32"
+                       FontAttributes="Bold"
+                       TextColor="FloralWhite"
+                       HorizontalTextAlignment="Center"
+                       VerticalTextAlignment="Center"
+                       HorizontalOptions="Center"
+                       VerticalOptions="Center" />
+
+                <!-- Bắt sự kiện click -->
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnBtnPlayChanTapped" />
+                </Grid.GestureRecognizers>
+            </Grid>
+
+        </AbsoluteLayout>
+    </Grid>
+
+</ContentPage>
