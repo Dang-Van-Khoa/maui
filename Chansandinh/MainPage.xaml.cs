@@ -4,8 +4,6 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
-using Newtonsoft.Json;
-using System.Diagnostics;
 
 namespace Chansandinh;
 
