@@ -19,11 +19,12 @@ namespace Chansandinh;
 public partial class MainPage : ContentPage
 {
     string gameExePath;
-    List<WindowInfo> filesToDownload = new();
+    string gameAppPath;
+    List<StandAloneInfo> filesToDownload = new();
     string baseUrl = "";
-    BuildWin build = new();
-    BuildWin oldManifest = new();
-    string configUrl = "https://avt.chansdonline.com/chanunity/window-standalone/config/WindowConfigData.json";
+    BuildStandalone build = new();
+    BuildStandalone oldManifest = new();
+    string configUrl = "https://avt.chansdonline.com/chanunity/standalone/config/MacosConfigData.json";
     static string manifestFilename = "manifest.json";
     static string persistentPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChanSanDinh");  //Path.Combine(FileSystem.AppDataDirectory, "ChanSanDinh");
     string localManifestPath = Path.Combine(persistentPath, manifestFilename);
@@ -33,7 +34,8 @@ public partial class MainPage : ContentPage
     {
         InitializeComponent();
         Shell.SetNavBarIsVisible(this, false);
-        gameExePath = Path.Combine(persistentPath, "chansd", "chansd.app");
+        gameExePath = Path.Combine(persistentPath, "chansd", "chansd.exe");
+        gameAppPath = Path.Combine(persistentPath, "chansd", "chansd.app");
         CheckVersion();
     }
 
@@ -41,7 +43,7 @@ public partial class MainPage : ContentPage
     {
         SetBtnPlayState("Đang kiểm\ntra bản cập nhật...", "btn_loading.png", false);
 
-        var config = await Updater.RetryDownload<WindowsConfig>(configUrl);
+        var config = await Updater.RetryDownload<StandaloneConfig>(configUrl);
         if (config == null || config.url.Count == 0)
         {
             await DisplayAlert("Lỗi", "Không thể tải config.", "OK");
@@ -54,8 +56,8 @@ public partial class MainPage : ContentPage
         baseUrl = $"{selectedUrl}/{config.version}/";
         string manifestUrl = baseUrl + manifestFilename;
 
-        build = await Updater.RetryDownload<BuildWin>(manifestUrl);
-        if (build == null || build.windowInfo.Count == 0)
+        build = await Updater.RetryDownload<BuildStandalone>(manifestUrl);
+        if (build == null || build.standaloneInfo.Count == 0)
         {
             await DisplayAlert("Lỗi", "Không thể tải manifest.", "OK");
             SetBtnPlayState("Lỗi manifest", "btn_loading.png", true);
@@ -64,10 +66,10 @@ public partial class MainPage : ContentPage
 
         if (File.Exists(localManifestPath))
         {
-            oldManifest = JsonConvert.DeserializeObject<BuildWin>(File.ReadAllText(localManifestPath));
+            oldManifest = JsonConvert.DeserializeObject<BuildStandalone>(File.ReadAllText(localManifestPath));
         }
 
-        filesToDownload = build.windowInfo.Where(f => f.IsNeedDownload(persistentPath)).ToList();
+        filesToDownload = build.standaloneInfo.Where(f => f.IsNeedDownload(persistentPath)).ToList();
 
         if (filesToDownload.Count > 0)
         {
@@ -155,6 +157,23 @@ public partial class MainPage : ContentPage
         {
             DisplayAlert("Lỗi", "Không tìm thấy file game.", "OK");
         }
+#elif MACCATALYST || MACOS
+    if (Directory.Exists(gameAppPath)) // vì .app là thư mục
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = "open",
+            Arguments = $"\"{gameAppPath}\"",
+            RedirectStandardOutput = false,
+            UseShellExecute = true,
+            CreateNoWindow = true
+        };
+        Process.Start(psi);
+    }
+    else
+    {
+        DisplayAlert("Lỗi", "Không tìm thấy file game (.app).", "OK");
+    }
 #endif
     }
 }
@@ -180,7 +199,7 @@ public static class Updater
     }
 
     public static async Task<(bool success, List<string> failed)> StartUpdate(
-        List<WindowInfo> filesToDownload,
+        List<StandAloneInfo> filesToDownload,
         string baseUrl,
         string persistentPath,
         Grid btnGrid, double totalMB)
@@ -249,7 +268,7 @@ public static class Updater
 }
 
 // WindowInfo.cs
-public class WindowInfo
+public class StandAloneInfo
 {
     public string savePath { get; set; }
     public long len { get; set; }
@@ -281,12 +300,12 @@ public class WindowInfo
 }
 
 // BuildWin.cs
-public class BuildWin
+public class BuildStandalone
 {
-    public List<WindowInfo> windowInfo = new();
+    public List<StandAloneInfo> standaloneInfo = new();
 }
 
-public class WindowsConfig
+public class StandaloneConfig
 {
     public string version { get; set; }
     public List<string> url { get; set; }
