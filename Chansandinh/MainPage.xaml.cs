@@ -7,6 +7,15 @@ using System.Xml;
 
 namespace Chansandinh;
 
+//dotnet publish -f net8.0-windows10.0.19041.0 -c Release -r win-x64 --self-contained true `
+// -p:PublishSingleFile=true `
+// -p:IncludeAllContentForSelfExtract=true `
+// -p:AssemblyName=ChanSanDinh `
+// -p:AssemblyTitle="ChanSanDinh" `
+// -p:Product="ChanSanDinh" `
+// -p:Description="Game Chắn Sân Đình" `
+// -p:Company="OHZE"
+
 public partial class MainPage : ContentPage
 {
     string gameExePath;
@@ -24,7 +33,7 @@ public partial class MainPage : ContentPage
     {
         InitializeComponent();
         Shell.SetNavBarIsVisible(this, false);
-        gameExePath = Path.Combine(persistentPath, "chansd", "chansd.exe");
+        gameExePath = Path.Combine(persistentPath, "chansd", "chansd.app");
         CheckVersion();
     }
 
