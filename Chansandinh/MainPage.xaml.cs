@@ -35,7 +35,7 @@ public partial class MainPage : ContentPage
         InitializeComponent();
         Shell.SetNavBarIsVisible(this, false);
         gameExePath = Path.Combine(persistentPath, "chansd", "chansd.exe");
-        gameAppPath = Path.Combine(persistentPath, "chansd", "chansd.app");
+        gameAppPath = Path.Combine(persistentPath, "chansd.app");
         CheckVersion();
     }
 
@@ -182,21 +182,27 @@ public static class Updater
 {
     public static async Task<T> RetryDownload<T>(string url, int maxRetries = 3)
     {
-        using var client = new WebClient();
+        using var httpClient = new HttpClient();
+
         for (int i = 0; i < maxRetries; i++)
         {
             try
             {
-                string json = await client.DownloadStringTaskAsync(url);
+                var response = await httpClient.GetAsync(url);
+                response.EnsureSuccessStatusCode(); // Ném lỗi nếu không thành công (4xx, 5xx)
+
+                string json = await response.Content.ReadAsStringAsync();
                 return JsonConvert.DeserializeObject<T>(json);
             }
             catch
             {
-                await Task.Delay(1000);
+                await Task.Delay(1000); // Đợi 1 giây trước khi thử lại
             }
         }
+
         return default;
     }
+
 
     public static async Task<(bool success, List<string> failed)> StartUpdate(
         List<StandAloneInfo> filesToDownload,
@@ -243,9 +249,13 @@ public static class Updater
     {
         try
         {
-            var request = WebRequest.CreateHttp(url);
-            using var response = await request.GetResponseAsync();
-            using var stream = response.GetResponseStream();
+            using var httpClient = new HttpClient();
+            using var response = await httpClient.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+
+            if (!response.IsSuccessStatusCode)
+                return false;
+
+            using var stream = await response.Content.ReadAsStreamAsync();
             using var fs = new FileStream(fullPath, FileMode.Create, FileAccess.Write, FileShare.None);
 
             long downloaded = 0;
@@ -260,11 +270,13 @@ public static class Updater
 
             return true;
         }
-        catch
+        catch (Exception ex)
         {
+            Console.WriteLine($"Error: {ex.Message}");
             return false;
         }
     }
+
 }
 
 // WindowInfo.cs
