@@ -237,14 +237,15 @@ public partial class MainPage : ContentPage
             }
 
             // ✅ Bước 4: Mở app
-            var startProc = new ProcessStartInfo
+            var psi = new ProcessStartInfo
             {
                 FileName = "open",
                 Arguments = $"\"{gameAppPath}\"",
+                RedirectStandardOutput = false,
                 UseShellExecute = true,
                 CreateNoWindow = true
             };
-            Process.Start(startProc);
+            Process.Start(psi);
         }
         else
         {
