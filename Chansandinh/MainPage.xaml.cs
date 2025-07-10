@@ -27,7 +27,7 @@ public partial class MainPage : ContentPage
     BuildStandalone oldManifest = new();
     string configUrl = "https://avt.chansdonline.com/chanunity/standalone/config/MacosConfigData.json";
     static string manifestFilename = "manifest.json";
-    static string persistentPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChanSanDinh");  //Path.Combine(FileSystem.AppDataDirectory, "ChanSanDinh");
+    static string persistentPath = Path.Combine(FileSystem.AppDataDirectory, "ChanSanDinh"); //Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ChanSanDinh");  //Path.Combine(FileSystem.AppDataDirectory, "ChanSanDinh");
     string localManifestPath = Path.Combine(persistentPath, manifestFilename);
     List<string> failedDownloads = new();
 
@@ -211,30 +211,31 @@ public partial class MainPage : ContentPage
         {
             string appName = Path.GetFileNameWithoutExtension(gameAppPath);
 
-            //await RemoveQuarantineAndRestoreAsync(gameAppPath);
+            if(HasQuarantineFlag(gameAppPath))
+                RemoveQuarantineFlag(gameAppPath);
 
             // ✅ Bước 3: Kiểm tra app đã chạy chưa
-            var checkProc = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = "/bin/bash",
-                    Arguments = $"-c \"pgrep -x \\\"{appName}\\\"\"",
-                    RedirectStandardOutput = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                }
-            };
+            //var checkProc = new Process
+            //{
+            //    StartInfo = new ProcessStartInfo
+            //    {
+            //        FileName = "/bin/bash",
+            //        Arguments = $"-c \"pgrep -x \\\"{appName}\\\"\"",
+            //        RedirectStandardOutput = true,
+            //        UseShellExecute = false,
+            //        CreateNoWindow = true
+            //    }
+            //};
 
-            checkProc.Start();
-            string running = checkProc.StandardOutput.ReadToEnd();
-            checkProc.WaitForExit();
+            //checkProc.Start();
+            //string running = checkProc.StandardOutput.ReadToEnd();
+            //checkProc.WaitForExit();
 
-            if (!string.IsNullOrWhiteSpace(running))
-            {
-                DisplayAlert("Thông báo", "Game đang chạy.", "OK");
-                return;
-            }
+            //if (!string.IsNullOrWhiteSpace(running))
+            //{
+            //    DisplayAlert("Thông báo", "Game đang chạy.", "OK");
+            //    return;
+            //}
 
             // ✅ Bước 4: Mở app
             var psi = new ProcessStartInfo
@@ -253,10 +254,54 @@ public partial class MainPage : ContentPage
         }
 #endif
     }
+#if MACCATALYST || MACOS
+    void RemoveQuarantineFlag(string appPath)
+    {
+        var process = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = "/usr/bin/xattr",
+                Arguments = $"-r -d com.apple.quarantine \"{appPath}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            }
+        };
+
+        process.Start();
+        string output = process.StandardOutput.ReadToEnd();
+        string error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+
+        Console.WriteLine("Output: " + output);
+        Console.WriteLine("Error: " + error);
+    }
+    bool HasQuarantineFlag(string appPath)
+    {
+        var process = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = "/usr/bin/xattr",
+                Arguments = $"-l \"{appPath}\"",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            }
+        };
+
+        process.Start();
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+
+        return output.Contains("com.apple.quarantine");
+    }
 
     public async Task RemoveQuarantineAndRestoreAsync(string originalAppPath)
     {
-#if MACCATALYST || MACOS
         if (!Directory.Exists(originalAppPath))
         {
             await DisplayAlert("Lỗi", "Không tìm thấy .app để xử lý.", "OK");
@@ -374,9 +419,9 @@ public partial class MainPage : ContentPage
         {
             await DisplayAlert("Lỗi ngoại lệ", ex.Message, "OK");
         }
-#endif
-    }
 
+}
+#endif
 
 }
 
