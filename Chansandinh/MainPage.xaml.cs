@@ -4,6 +4,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
+using System.IO.Compression;
 
 namespace Chansandinh;
 
@@ -35,7 +36,7 @@ public partial class MainPage : ContentPage
         InitializeComponent();
         Shell.SetNavBarIsVisible(this, false);
         gameExePath = Path.Combine(persistentPath, "chansd", "chansd.exe");
-        gameAppPath = Path.Combine(persistentPath, "chansd.app");
+        gameAppPath = Path.Combine(persistentPath, "chansd", "chansd.app");
         CheckVersion();
     }
 
@@ -69,7 +70,15 @@ public partial class MainPage : ContentPage
             oldManifest = JsonConvert.DeserializeObject<BuildStandalone>(File.ReadAllText(localManifestPath));
         }
 
-        filesToDownload = build.standaloneInfo.Where(f => f.IsNeedDownload(persistentPath)).ToList();
+        //filesToDownload = build.standaloneInfo.Where(f => f.IsNeedDownload(persistentPath)).ToList();
+        var list = new List<StandAloneInfo>();
+        foreach (var f in build.standaloneInfo)
+        {
+            var oldFile = oldManifest.standaloneInfo.Find(s => s.savePath == f.savePath);
+            if (f.IsNeedDownload(oldFile?.len ?? 0, oldFile?.hash ?? "", persistentPath))
+                list.Add(f);
+        }
+        filesToDownload = list;
 
         if (filesToDownload.Count > 0)
         {
@@ -130,8 +139,9 @@ public partial class MainPage : ContentPage
         var result = await Updater.StartUpdate(filesToDownload, baseUrl, persistentPath, btnPlayChan, totalMB);
         if (result.success)
         {
+            SetBtnPlayState($"Đang cài đặt\nbản vá...", "btn_loading.png", true);
             File.WriteAllText(localManifestPath, JsonConvert.SerializeObject(build, Newtonsoft.Json.Formatting.Indented));
-            AddListenerClickPlayGame();
+            ExtractZip(Path.Combine(persistentPath, "chansd", "chansd.zip"), AddListenerClickPlayGame);
         }
         else
         {
@@ -140,7 +150,46 @@ public partial class MainPage : ContentPage
         }
     }
 
-    void StartGame()
+    void ExtractZip(string pathZip, Action playNow)
+    {
+        if (!File.Exists(pathZip))
+        {
+            DisplayAlert("Lỗi", "File zip không tồn tại: " + pathZip, "OK");
+            return;
+        }
+
+        string pathExtractTo = Path.GetDirectoryName(pathZip);
+        // Tạo thư mục đích nếu chưa có
+        if (!Directory.Exists(pathExtractTo))
+            Directory.CreateDirectory(pathExtractTo);
+
+        using (ZipArchive archive = ZipFile.OpenRead(pathZip))
+        {
+            foreach (ZipArchiveEntry entry in archive.Entries)
+            {
+                string fullPath = Path.Combine(pathExtractTo, entry.FullName);
+
+                // Nếu là thư mục, tạo nó
+                if (string.IsNullOrEmpty(entry.Name))
+                {
+                    Directory.CreateDirectory(fullPath);
+                    continue;
+                }
+
+                // Đảm bảo thư mục chứa file tồn tại
+                string directory = Path.GetDirectoryName(fullPath);
+                if (!Directory.Exists(directory))
+                    Directory.CreateDirectory(directory);
+
+                // Ghi đè file nếu đã tồn tại
+                entry.ExtractToFile(fullPath, overwrite: true);
+            }
+        }
+
+        playNow?.Invoke();
+        //DisplayAlert("Lỗi", "Giải nén hoàn tất.", "OK");
+    }
+    async void StartGame()
     {
 #if WINDOWS
         if (File.Exists(gameExePath))
@@ -158,24 +207,176 @@ public partial class MainPage : ContentPage
             DisplayAlert("Lỗi", "Không tìm thấy file game.", "OK");
         }
 #elif MACCATALYST || MACOS
-    if (Directory.Exists(gameAppPath)) // vì .app là thư mục
-    {
-        var psi = new ProcessStartInfo
+        if (Directory.Exists(gameAppPath))
         {
-            FileName = "open",
-            Arguments = $"\"{gameAppPath}\"",
-            RedirectStandardOutput = false,
-            UseShellExecute = true,
-            CreateNoWindow = true
-        };
-        Process.Start(psi);
-    }
-    else
-    {
-        DisplayAlert("Lỗi", "Không tìm thấy file game (.app).", "OK");
-    }
+            string appName = Path.GetFileNameWithoutExtension(gameAppPath);
+
+            //await RemoveQuarantineAndRestoreAsync(gameAppPath);
+
+            // ✅ Bước 3: Kiểm tra app đã chạy chưa
+            var checkProc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "/bin/bash",
+                    Arguments = $"-c \"pgrep -x \\\"{appName}\\\"\"",
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                }
+            };
+
+            checkProc.Start();
+            string running = checkProc.StandardOutput.ReadToEnd();
+            checkProc.WaitForExit();
+
+            if (!string.IsNullOrWhiteSpace(running))
+            {
+                DisplayAlert("Thông báo", "Game đang chạy.", "OK");
+                return;
+            }
+
+            // ✅ Bước 4: Mở app
+            var startProc = new ProcessStartInfo
+            {
+                FileName = "open",
+                Arguments = $"\"{gameAppPath}\"",
+                UseShellExecute = true,
+                CreateNoWindow = true
+            };
+            Process.Start(startProc);
+        }
+        else
+        {
+            DisplayAlert("Lỗi", "Không tìm thấy file game (.app).", "OK");
+        }
 #endif
     }
+
+    public async Task RemoveQuarantineAndRestoreAsync(string originalAppPath)
+    {
+#if MACCATALYST || MACOS
+        if (!Directory.Exists(originalAppPath))
+        {
+            await DisplayAlert("Lỗi", "Không tìm thấy .app để xử lý.", "OK");
+            return;
+        }
+
+        string appName = Path.GetFileName(originalAppPath);
+        string tempRoot = Path.GetTempPath(); // = /private/tmp/... hoặc ~/Library/Caches/...
+        string tempDir = Path.Combine(tempRoot, "ChanSanDinh_Temp", appName);
+
+
+        try
+        {
+            // ✅ Bước 1: Kiểm tra quarantine flag trên bản gốc
+            bool hasQuarantine = false;
+            var checkFlag = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "/usr/bin/xattr",
+                    Arguments = $"-p com.apple.quarantine \"{originalAppPath}\"",
+                    RedirectStandardOutput = true,
+                    RedirectStandardError = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                }
+            };
+
+            checkFlag.Start();
+            string quarantineOutput = checkFlag.StandardOutput.ReadToEnd();
+            checkFlag.WaitForExit();
+
+            hasQuarantine = !string.IsNullOrWhiteSpace(quarantineOutput);
+
+            if (!hasQuarantine)
+            {
+                await DisplayAlert("Thông báo", "App không có quarantine flag. Không cần xử lý.", "OK");
+                return;
+            }
+
+            // ✅ Bước 2: Copy .app sang thư mục tạm ngoài sandbox
+            if (Directory.Exists(tempDir))
+                Directory.Delete(tempDir, true);
+
+            Directory.CreateDirectory(Path.GetDirectoryName(tempDir)!);
+
+            var copyProc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "/bin/bash",
+                    Arguments = $"-c \"cp -R \\\"{originalAppPath}\\\" \\\"{tempDir}\\\"\"",
+                    UseShellExecute = false,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                }
+            };
+            copyProc.Start();
+            copyProc.WaitForExit();
+
+            if (copyProc.ExitCode != 0)
+            {
+                string err = copyProc.StandardError.ReadToEnd();
+                await DisplayAlert("Lỗi", $"Không thể copy sang /Users/Shared:\n{err}", "OK");
+                return;
+            }
+
+            // ✅ Bước 3: Gỡ quarantine tại bản temp
+            var quarantineProc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "/usr/bin/xattr",
+                    Arguments = $"-r -d com.apple.quarantine \"{tempDir}\"",
+                    UseShellExecute = false,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                }
+            };
+            quarantineProc.Start();
+            quarantineProc.WaitForExit();
+
+            if (quarantineProc.ExitCode != 0)
+            {
+                string err = quarantineProc.StandardError.ReadToEnd();
+                await DisplayAlert("Lỗi", $"Gỡ quarantine thất bại:\n{err}", "OK");
+                return;
+            }
+
+            // ✅ Bước 4: Copy lại bản đã sạch về chỗ cũ (ghi đè)
+            var restoreProc = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = "/bin/bash",
+                    Arguments = $"-c \"rm -rf \\\"{originalAppPath}\\\" && cp -R \\\"{tempDir}\\\" \\\"{originalAppPath}\\\"\"",
+                    UseShellExecute = false,
+                    RedirectStandardError = true,
+                    CreateNoWindow = true
+                }
+            };
+            restoreProc.Start();
+            restoreProc.WaitForExit();
+
+            if (restoreProc.ExitCode != 0)
+            {
+                string err = restoreProc.StandardError.ReadToEnd();
+                await DisplayAlert("Lỗi", $"Không thể sao chép lại:\n{err}", "OK");
+                return;
+            }
+
+            await DisplayAlert("Thành công", "Đã gỡ quarantine và cập nhật file game.", "OK");
+        }
+        catch (Exception ex)
+        {
+            await DisplayAlert("Lỗi ngoại lệ", ex.Message, "OK");
+        }
+#endif
+    }
+
+
 }
 
 public static class Updater
@@ -215,8 +416,9 @@ public static class Updater
 
         foreach (var file in filesToDownload)
         {
-            string fullPath = Path.Combine(persistentPath, file.savePath);
-            string url = baseUrl + Path.GetFileName(file.savePath);
+            string fileName = file.savePath.Replace("\\", "/");
+            string fullPath = Path.Combine(persistentPath, fileName);
+            string url = baseUrl + Path.GetFileName(fileName);
             string dir = Path.GetDirectoryName(fullPath);
             if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
 
@@ -234,7 +436,7 @@ public static class Updater
 
             if (!success)
             {
-                failedDownloads.Add(file.savePath);
+                failedDownloads.Add(fileName);
             }
             else
             {
@@ -286,14 +488,14 @@ public class StandAloneInfo
     public long len { get; set; }
     public string hash { get; set; }
 
-    public bool IsNeedDownload(string rootPath)
-    {
-        string path = Path.Combine(rootPath, savePath);
-        if (!File.Exists(path)) return true;
+    // public bool IsNeedDownload(string rootPath)
+    // {
+    //     string path = Path.Combine(rootPath, savePath.Replace("\\", "/"));
+    //     if (!File.Exists(path)) return true;
 
-        using var fs = File.OpenRead(path);
-        return fs.Length != len || GetCRC32Hash(fs) != hash;
-    }
+    //     using var fs = File.OpenRead(path);
+    //     return fs.Length != len || GetCRC32Hash(fs) != hash;
+    // }
 
     private static readonly CRC32 crc32 = new CRC32();
     public static string GetCRC32Hash(Stream input)
@@ -308,6 +510,15 @@ public class StandAloneInfo
         foreach (var t in data)
             sb.Append(t.ToString("x2"));
         return sb.ToString();
+    }
+
+    public bool IsNeedDownload(long l, string h, string rootPath)
+    {
+        string path = Path.Combine(rootPath, savePath.Replace("\\", "/"));
+        if (!File.Exists(path)) return true;
+
+        //using var fs = File.OpenRead(path);
+        return l != len || h != hash;
     }
 }
 
@@ -397,4 +608,3 @@ public sealed class CRC32 : HashAlgorithm
         return result;
     }
 }
-
