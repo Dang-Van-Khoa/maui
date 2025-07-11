@@ -1,10 +1,11 @@
 ﻿using Newtonsoft.Json;
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Net;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
-using System.IO.Compression;
 
 namespace Chansandinh;
 
@@ -207,50 +208,76 @@ public partial class MainPage : ContentPage
             DisplayAlert("Lỗi", "Không tìm thấy file game.", "OK");
         }
 #elif MACCATALYST || MACOS
-        if (Directory.Exists(gameAppPath))
-        {
-            string appName = Path.GetFileNameWithoutExtension(gameAppPath);
-
-            if(HasQuarantineFlag(gameAppPath))
-                RemoveQuarantineFlag(gameAppPath);
-
-            // ✅ Bước 3: Kiểm tra app đã chạy chưa
-            //var checkProc = new Process
-            //{
-            //    StartInfo = new ProcessStartInfo
-            //    {
-            //        FileName = "/bin/bash",
-            //        Arguments = $"-c \"pgrep -x \\\"{appName}\\\"\"",
-            //        RedirectStandardOutput = true,
-            //        UseShellExecute = false,
-            //        CreateNoWindow = true
-            //    }
-            //};
-
-            //checkProc.Start();
-            //string running = checkProc.StandardOutput.ReadToEnd();
-            //checkProc.WaitForExit();
-
-            //if (!string.IsNullOrWhiteSpace(running))
-            //{
-            //    DisplayAlert("Thông báo", "Game đang chạy.", "OK");
-            //    return;
-            //}
-
-            // ✅ Bước 4: Mở app
-            var psi = new ProcessStartInfo
-            {
-                FileName = "open",
-                Arguments = $"\"{gameAppPath}\"",
-                RedirectStandardOutput = false,
-                UseShellExecute = true,
-                CreateNoWindow = true
-            };
-            Process.Start(psi);
-        }
-        else
+        if (!Directory.Exists(gameAppPath))
         {
             DisplayAlert("Lỗi", "Không tìm thấy file game (.app).", "OK");
+            return;
+        }
+
+        try
+        {
+            // 1. Kiểm tra cờ quarantine
+            bool hasQuarantine = true;
+            string errorMsg;
+
+            try
+            {
+                hasQuarantine = MacInterop.HasQuarantine(gameAppPath, out errorMsg);
+            }
+            catch (Exception ex)
+            {
+                DisplayAlert("Lỗi", $"❌ Lỗi bất ngờ khi kiểm tra quarantine:\n{ex.Message}", "OK");
+                return;
+            }
+            
+            if (!string.IsNullOrEmpty(errorMsg))
+            {
+                DisplayAlert("Lỗi", errorMsg, "OK");
+                return;
+            }
+
+            // 2. Gỡ cờ nếu có
+            if (hasQuarantine)
+            {
+                string removeError = null;
+                try
+                {
+                    removeError = MacInterop.RemoveQuarantine(gameAppPath);
+                }
+                catch (Exception ex)
+                {
+                    DisplayAlert("Lỗi", $"Không thể gỡ cờ quarantine:\n{ex.Message}", "OK");
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(removeError))
+                {
+                    DisplayAlert("Lỗi", removeError, "OK");
+                    return;
+                }
+            }
+            bool stillHas = MacInterop.HasQuarantine(gameAppPath, out string err);
+            if (stillHas)
+            {
+                DisplayAlert("Lỗi", "⚠️ Vẫn còn quarantine sau khi gỡ. Vui lòng dán lệnh sau vào Terminal:\n\n" +
+                                    $"xattr -r -d com.apple.quarantine \"{gameAppPath}\"",
+                                                           "OK");
+                return;
+            }
+
+            // 3. Mở game
+            try
+            {
+                MacInterop.OpenApp(gameAppPath);
+            }
+            catch (Exception ex)
+            {
+                DisplayAlert("Lỗi", $"Không thể mở game:\n{ex.Message}", "OK");
+            }
+        }
+        catch (Exception ex)
+        {
+            DisplayAlert("Lỗi không xác định", ex.Message, "OK");
         }
 #endif
     }
@@ -658,5 +685,124 @@ public sealed class CRC32 : HashAlgorithm
         if (BitConverter.IsLittleEndian)
             Array.Reverse(result);
         return result;
+    }
+}
+
+public static class MacInterop
+{
+    [DllImport("/usr/lib/libc.dylib", SetLastError = true)]
+    static extern long listxattr(string path, byte[] namebuf, ulong size, int options);
+
+    [DllImport("/usr/lib/libc.dylib", SetLastError = true)]
+    static extern long getxattr(string path, string name, byte[] value, ulong size, int position, int options);
+
+    [DllImport("/usr/lib/libc.dylib", SetLastError = true)]
+    static extern int posix_spawn(ref int pid, string path,
+        IntPtr fileActions, IntPtr attrp,
+        string[] argv, IntPtr envp);
+    [DllImport("/usr/lib/libc.dylib", SetLastError = true)]
+    private static extern int waitpid(int pid, out int status, int options);
+
+    public static bool HasQuarantine(string appPath, out string errorMessage)
+    {
+        errorMessage = null;
+
+        try
+        {
+            byte[] buffer = new byte[4096];
+            long size = listxattr(appPath, buffer, (ulong)buffer.Length, 0);
+            if (size <= 0) return false;
+
+            int index = 0;
+            while (index < size)
+            {
+                int len = Array.IndexOf<byte>(buffer, 0, index) - index;
+                if (len <= 0) break;
+
+                string attrName = Encoding.UTF8.GetString(buffer, index, len);
+                if (attrName == "com.apple.quarantine")
+                    return true;
+
+                index += len + 1;
+            }
+
+            return false;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"❌ Lỗi khi kiểm tra quarantine:\n{ex.Message}";
+            return false;
+        }
+    }
+
+
+    public static string RemoveQuarantine(string appPath)
+    {
+        try
+        {
+            int pid = 0;
+
+            // Dùng xattr -r để xóa quarantine đệ quy toàn bộ app
+            string script = $"xattr -r -d com.apple.quarantine \"{appPath}\" || true";
+            string[] args = new[] { "-c", script, null };
+
+            int result = posix_spawn(ref pid, "/bin/bash", IntPtr.Zero, IntPtr.Zero, args, IntPtr.Zero);
+            if (result != 0)
+                return $"❌ posix_spawn (bash) thất bại với mã lỗi: {result}";
+
+            int status;
+            int wait = waitpid(pid, out status, 0);
+            if (wait == -1)
+                return $"❌ waitpid thất bại, không đợi được process (pid = {pid})";
+
+            Console.WriteLine($"✅ Gỡ quarantine hoàn tất, pid = {pid}, status = {status}");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"❌ Exception khi gọi RemoveQuarantine (bash): {ex.Message}";
+        }
+    }
+
+    public static string RemoveQuarantineViaTerminal(string appPath)
+    {
+        try
+        {
+            string appleScript = $"""
+        tell application "Terminal"
+            activate
+            do script "xattr -r -d com.apple.quarantine '{appPath}'"
+        end tell
+        """;
+
+            string scriptPath = Path.Combine(Path.GetTempPath(), "remove_quarantine.scpt");
+            File.WriteAllText(scriptPath, appleScript);
+
+            int pid = 0;
+            string[] args = new[] { scriptPath, null };
+
+            int result = posix_spawn(ref pid, "/usr/bin/osascript", IntPtr.Zero, IntPtr.Zero, args, IntPtr.Zero);
+            if (result != 0)
+                return $"❌ posix_spawn (osascript) thất bại với mã lỗi: {result}";
+
+            int status;
+            int wait = waitpid(pid, out status, 0);
+            if (wait == -1)
+                return $"❌ waitpid thất bại, không đợi được process (pid = {pid})";
+
+            Console.WriteLine($"✅ Đã mở Terminal và chạy lệnh gỡ quarantine (pid = {pid})");
+            return null;
+        }
+        catch (Exception ex)
+        {
+            return $"❌ Exception khi gọi RemoveQuarantineViaTerminal: {ex.Message}";
+        }
+    }
+
+    public static void OpenApp(string appPath)
+    {
+        int pid = 0;
+        string[] args = new[] { "open", appPath, null };
+        posix_spawn(ref pid, "/usr/bin/open", IntPtr.Zero, IntPtr.Zero, args, IntPtr.Zero);
     }
 }
