@@ -257,28 +257,34 @@ public partial class MainPage : ContentPage
 #if MACCATALYST || MACOS
     void RemoveQuarantineFlag(string appPath)
     {
-        var process = new Process
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = "/usr/bin/xattr",
-                Arguments = $"-r -d com.apple.quarantine \"{appPath}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            }
-        };
+        // var process = new Process
+        // {
+        //     StartInfo = new ProcessStartInfo
+        //     {
+        //         FileName = "/usr/bin/xattr",
+        //         Arguments = $"-r -d com.apple.quarantine \"{appPath}\"",
+        //         RedirectStandardOutput = true,
+        //         RedirectStandardError = true,
+        //         UseShellExecute = false,
+        //         CreateNoWindow = true,
+        //     }
+        // };
 
-        process.Start();
-        string output = process.StandardOutput.ReadToEnd();
-        string error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
+        // process.Start();
+        // string output = process.StandardOutput.ReadToEnd();
+        // string error = process.StandardError.ReadToEnd();
+        // process.WaitForExit();
 
-        Console.WriteLine("Output: " + output);
-        Console.WriteLine("Error: " + error);
+        // Console.WriteLine("Output: " + output);
+        // Console.WriteLine("Error: " + error);
+        DisplayAlert(
+            "Cần gỡ khóa bảo mật",
+            "Ứng dụng cần gỡ cờ bảo mật để chạy ổn định. Vui lòng dán lệnh sau vào Terminal:\n\n" +
+            $"xattr -r -d com.apple.quarantine \"{appPath}\"",
+            "OK"
+        );
     }
-    bool HasQuarantineFlag(string appPath)
+        bool HasQuarantineFlag(string appPath)
     {
         var process = new Process
         {
