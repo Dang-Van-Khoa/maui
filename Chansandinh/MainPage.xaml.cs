@@ -97,6 +97,7 @@ public partial class MainPage : ContentPage
 
     void AddListenerClickPlayGame()
     {
+        RemoveQuarantineFlag(gameAppPath);
         SetBtnPlayState("", "btn_Play.png", true);
         btnPlayChan.GestureRecognizers.Clear();
         var tap = new TapGestureRecognizer();
@@ -129,6 +130,7 @@ public partial class MainPage : ContentPage
         }
         else
         {
+            RemoveQuarantineFlag(gameAppPath);
             StartGame();
         }
     }
@@ -216,46 +218,6 @@ public partial class MainPage : ContentPage
 
         try
         {
-            // 1. Kiểm tra cờ quarantine
-            bool hasQuarantine = true;
-            string errorMsg;
-
-            try
-            {
-                hasQuarantine = MacInterop.HasQuarantine(gameAppPath, out errorMsg);
-            }
-            catch (Exception ex)
-            {
-                DisplayAlert("Lỗi", $"❌ Lỗi bất ngờ khi kiểm tra quarantine:\n{ex.Message}", "OK");
-                return;
-            }
-            
-            if (!string.IsNullOrEmpty(errorMsg))
-            {
-                DisplayAlert("Lỗi", errorMsg, "OK");
-                return;
-            }
-
-            // 2. Gỡ cờ nếu có
-            if (hasQuarantine)
-            {
-                string removeError = null;
-                try
-                {
-                    removeError = MacInterop.RemoveQuarantine(gameAppPath);
-                }
-                catch (Exception ex)
-                {
-                    DisplayAlert("Lỗi", $"Không thể gỡ cờ quarantine:\n{ex.Message}", "OK");
-                    return;
-                }
-
-                if (!string.IsNullOrEmpty(removeError))
-                {
-                    DisplayAlert("Lỗi", removeError, "OK");
-                    return;
-                }
-            }
             bool stillHas = MacInterop.HasQuarantine(gameAppPath, out string err);
             if (stillHas)
             {
@@ -281,184 +243,55 @@ public partial class MainPage : ContentPage
         }
 #endif
     }
-#if MACCATALYST || MACOS
+
     void RemoveQuarantineFlag(string appPath)
     {
-        // var process = new Process
-        // {
-        //     StartInfo = new ProcessStartInfo
-        //     {
-        //         FileName = "/usr/bin/xattr",
-        //         Arguments = $"-r -d com.apple.quarantine \"{appPath}\"",
-        //         RedirectStandardOutput = true,
-        //         RedirectStandardError = true,
-        //         UseShellExecute = false,
-        //         CreateNoWindow = true,
-        //     }
-        // };
-
-        // process.Start();
-        // string output = process.StandardOutput.ReadToEnd();
-        // string error = process.StandardError.ReadToEnd();
-        // process.WaitForExit();
-
-        // Console.WriteLine("Output: " + output);
-        // Console.WriteLine("Error: " + error);
-        DisplayAlert(
-            "Cần gỡ khóa bảo mật",
-            "Ứng dụng cần gỡ cờ bảo mật để chạy ổn định. Vui lòng dán lệnh sau vào Terminal:\n\n" +
-            $"xattr -r -d com.apple.quarantine \"{appPath}\"",
-            "OK"
-        );
-    }
-        bool HasQuarantineFlag(string appPath)
-    {
-        var process = new Process
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = "/usr/bin/xattr",
-                Arguments = $"-l \"{appPath}\"",
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-            }
-        };
-
-        process.Start();
-        string output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-
-        return output.Contains("com.apple.quarantine");
-    }
-
-    public async Task RemoveQuarantineAndRestoreAsync(string originalAppPath)
-    {
-        if (!Directory.Exists(originalAppPath))
-        {
-            await DisplayAlert("Lỗi", "Không tìm thấy .app để xử lý.", "OK");
-            return;
-        }
-
-        string appName = Path.GetFileName(originalAppPath);
-        string tempRoot = Path.GetTempPath(); // = /private/tmp/... hoặc ~/Library/Caches/...
-        string tempDir = Path.Combine(tempRoot, "ChanSanDinh_Temp", appName);
-
+#if MACCATALYST || MACOS
+        // 1. Kiểm tra cờ quarantine
+        bool hasQuarantine = true;
+        string errorMsg;
 
         try
         {
-            // ✅ Bước 1: Kiểm tra quarantine flag trên bản gốc
-            bool hasQuarantine = false;
-            var checkFlag = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = "/usr/bin/xattr",
-                    Arguments = $"-p com.apple.quarantine \"{originalAppPath}\"",
-                    RedirectStandardOutput = true,
-                    RedirectStandardError = true,
-                    UseShellExecute = false,
-                    CreateNoWindow = true
-                }
-            };
-
-            checkFlag.Start();
-            string quarantineOutput = checkFlag.StandardOutput.ReadToEnd();
-            checkFlag.WaitForExit();
-
-            hasQuarantine = !string.IsNullOrWhiteSpace(quarantineOutput);
-
-            if (!hasQuarantine)
-            {
-                await DisplayAlert("Thông báo", "App không có quarantine flag. Không cần xử lý.", "OK");
-                return;
-            }
-
-            // ✅ Bước 2: Copy .app sang thư mục tạm ngoài sandbox
-            if (Directory.Exists(tempDir))
-                Directory.Delete(tempDir, true);
-
-            Directory.CreateDirectory(Path.GetDirectoryName(tempDir)!);
-
-            var copyProc = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = "/bin/bash",
-                    Arguments = $"-c \"cp -R \\\"{originalAppPath}\\\" \\\"{tempDir}\\\"\"",
-                    UseShellExecute = false,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                }
-            };
-            copyProc.Start();
-            copyProc.WaitForExit();
-
-            if (copyProc.ExitCode != 0)
-            {
-                string err = copyProc.StandardError.ReadToEnd();
-                await DisplayAlert("Lỗi", $"Không thể copy sang /Users/Shared:\n{err}", "OK");
-                return;
-            }
-
-            // ✅ Bước 3: Gỡ quarantine tại bản temp
-            var quarantineProc = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = "/usr/bin/xattr",
-                    Arguments = $"-r -d com.apple.quarantine \"{tempDir}\"",
-                    UseShellExecute = false,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                }
-            };
-            quarantineProc.Start();
-            quarantineProc.WaitForExit();
-
-            if (quarantineProc.ExitCode != 0)
-            {
-                string err = quarantineProc.StandardError.ReadToEnd();
-                await DisplayAlert("Lỗi", $"Gỡ quarantine thất bại:\n{err}", "OK");
-                return;
-            }
-
-            // ✅ Bước 4: Copy lại bản đã sạch về chỗ cũ (ghi đè)
-            var restoreProc = new Process
-            {
-                StartInfo = new ProcessStartInfo
-                {
-                    FileName = "/bin/bash",
-                    Arguments = $"-c \"rm -rf \\\"{originalAppPath}\\\" && cp -R \\\"{tempDir}\\\" \\\"{originalAppPath}\\\"\"",
-                    UseShellExecute = false,
-                    RedirectStandardError = true,
-                    CreateNoWindow = true
-                }
-            };
-            restoreProc.Start();
-            restoreProc.WaitForExit();
-
-            if (restoreProc.ExitCode != 0)
-            {
-                string err = restoreProc.StandardError.ReadToEnd();
-                await DisplayAlert("Lỗi", $"Không thể sao chép lại:\n{err}", "OK");
-                return;
-            }
-
-            await DisplayAlert("Thành công", "Đã gỡ quarantine và cập nhật file game.", "OK");
+            hasQuarantine = MacInterop.HasQuarantine(gameAppPath, out errorMsg);
         }
         catch (Exception ex)
         {
-            await DisplayAlert("Lỗi ngoại lệ", ex.Message, "OK");
+            DisplayAlert("Lỗi", $"❌ Lỗi bất ngờ khi kiểm tra quarantine:\n{ex.Message}", "OK");
+            return;
+        }
+            
+        if (!string.IsNullOrEmpty(errorMsg))
+        {
+            DisplayAlert("Lỗi", errorMsg, "OK");
+            return;
         }
 
-}
+        // 2. Gỡ cờ nếu có
+        if (hasQuarantine)
+        {
+            string removeError = null;
+            try
+            {
+                removeError = MacInterop.RemoveQuarantine(gameAppPath);
+            }
+            catch (Exception ex)
+            {
+                DisplayAlert("Lỗi", $"Không thể gỡ cờ quarantine:\n{ex.Message}", "OK");
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(removeError))
+            {
+                DisplayAlert("Lỗi", removeError, "OK");
+                return;
+            }
+        }
 #endif
-
+    }
 }
 
-public static class Updater
+    public static class Updater
 {
     public static async Task<T> RetryDownload<T>(string url, int maxRetries = 3)
     {
