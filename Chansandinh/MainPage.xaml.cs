@@ -130,7 +130,6 @@ public partial class MainPage : ContentPage
         }
         else
         {
-            RemoveQuarantineFlag(gameAppPath);
             StartGame();
         }
     }
@@ -215,7 +214,7 @@ public partial class MainPage : ContentPage
             DisplayAlert("Lỗi", "Không tìm thấy file game (.app).", "OK");
             return;
         }
-
+        RemoveQuarantineFlag(gameAppPath);
         try
         {
             bool stillHas = MacInterop.HasQuarantine(gameAppPath, out string err);
