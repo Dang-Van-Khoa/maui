@@ -109,6 +109,10 @@ public partial class MainPage : ContentPage
             {
                 File.Delete(file);
             }
+            foreach (var dir in Directory.GetDirectories(persistentPath))
+            {
+                Directory.Delete(dir, true); // true để xóa đệ quy
+            }
         }
         catch (Exception ex)
         {
