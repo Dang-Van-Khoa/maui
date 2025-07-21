@@ -83,6 +83,7 @@ public partial class MainPage : ContentPage
 
         if (filesToDownload.Count > 0)
         {
+            DeleteAllFilesInPersistentPath();
             SetBtnPlayState("", "btn_Update.png", true);
             btnPlayChan.GestureRecognizers.Clear();
             var tap = new TapGestureRecognizer();
@@ -94,7 +95,27 @@ public partial class MainPage : ContentPage
             AddListenerClickPlayGame();
         }
     }
+    private void DeleteAllFilesInPersistentPath()
+    {
+        if (!Directory.Exists(persistentPath))
+        {
+            return; // Thư mục không tồn tại
+        }
 
+        try
+        {
+            var files = Directory.GetFiles(persistentPath);
+            foreach (var file in files)
+            {
+                File.Delete(file);
+            }
+        }
+        catch (Exception ex)
+        {
+            // Xử lý lỗi nếu cần
+            DisplayAlert("Lỗi", $"Lỗi khi xóa file: {ex.Message}", "OK");
+        }
+    }
     void AddListenerClickPlayGame()
     {
         RemoveQuarantineFlag(gameAppPath);
